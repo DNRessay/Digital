@@ -18,6 +18,9 @@ ANCHOR_RE = re.compile(
 )
 PAGE_TARGET_RE = re.compile(r"^page:([\w-]{0,80})$")
 URL_TAG_RE = re.compile(r"""\{%\s*url\s+['"]builder:site-(?P<kind>page|home)['"]\s+site\.slug(?:\s+['"](?P<page>[\w-]*)['"])?\s*%\}""")
+ANY_URL_TAG_RE = re.compile(
+    r"""\{%\s*url\s+['"]builder:site-(?P<kind>page|home|contact)['"]\s+site\.slug(?:\s+['"](?P<page>[\w-]*)['"])?\s*%\}"""
+)
 NAV_RE = re.compile(r"<nav\b.*?</nav\s*>", re.IGNORECASE | re.DOTALL)
 # Free template vendors whose licence requires the footer credit link unless
 # the licence is bought — kept locked on plans that don't include one.
@@ -91,17 +94,40 @@ def _encode(href):
     return html.escape(href, quote=True).replace("{", "&#123;").replace("}", "&#125;")
 
 
-def apply(document, overrides, annotate=False, base_path="/"):
-    """`overrides` is {key: href}; "page:<slug>" targets resolve against
-    base_path. With annotate=True (editor preview) every link also gets a
-    data-vicinic-link attribute so taps can be reported."""
-    if not overrides and not annotate:
-        return document
+def resolve_url_tags(document, base_path):
+    """Turns the {% url 'builder:site-...' site.slug %} tags that template
+    ingest writes into plain paths under base_path. The tags can't be left to
+    Django's reverse() on a connected custom domain, whose URL config has no
+    'builder' namespace; for slug URLs base_path is /<slug>/, so the result is
+    identical to what reverse() produced."""
 
     def sub(m):
-        key = link_key(m["href"], m["inner"])
-        href = _encode(resolve(overrides[key], base_path)) if key in overrides else m["href"]
-        marker = f' data-vicinic-link="{key}"' if annotate else ""
-        return f'<a{m["before"]} href={m["q"]}{href}{m["q"]}{m["after"]}{marker}>{m["inner"]}</a>'
+        if m["kind"] == "contact":
+            return f"{base_path}contact/"
+        if m["kind"] == "page" and m["page"]:
+            return f"{base_path}{m['page']}/"
+        return base_path
 
-    return ANCHOR_RE.sub(sub, document)
+    return ANY_URL_TAG_RE.sub(sub, document)
+
+
+def apply(document, overrides, annotate=False, base_path=None):
+    """`overrides` is {key: href}; "page:<slug>" targets resolve against
+    base_path. With annotate=True (editor preview) every link also gets a
+    data-vicinic-link attribute so taps can be reported. When base_path is
+    given, the template's builder url tags are resolved against it too."""
+    link_base = base_path or "/"
+
+    if overrides or annotate:
+
+        def sub(m):
+            key = link_key(m["href"], m["inner"])
+            href = _encode(resolve(overrides[key], link_base)) if key in overrides else m["href"]
+            marker = f' data-vicinic-link="{key}"' if annotate else ""
+            return f'<a{m["before"]} href={m["q"]}{href}{m["q"]}{m["after"]}{marker}>{m["inner"]}</a>'
+
+        document = ANCHOR_RE.sub(sub, document)
+
+    if base_path is not None:
+        document = resolve_url_tags(document, base_path)
+    return document
