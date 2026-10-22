@@ -1,4 +1,4 @@
-# Frontend apps
+# Frontend apps.
 
 Three separate apps, each its own Cloudflare Pages project pointed at a
 different subdirectory of this same repo (monorepo-style — Cloudflare
