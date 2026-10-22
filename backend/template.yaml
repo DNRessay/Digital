@@ -69,7 +69,7 @@ Parameters:
     Description: The Cloudflare account every connected customer domain becomes a zone under
   PlatformOriginHost:
     Type: String
-    Default: "uoby5fryqkhbasb7wicrtg5oiq0pgwth.lambda-url.eu-west-1.on.aws"
+    Default: "zaqv7dzkxoivuw4hxgnv33mdqy0atojb.lambda-url.eu-west-1.on.aws"
     Description: This backend's own Lambda Function URL host (no scheme) — same pattern as TemplifyFunctionUrl above, a connected domain's zone gets pointed at this
   HuggingFaceApiToken:
     Type: String
