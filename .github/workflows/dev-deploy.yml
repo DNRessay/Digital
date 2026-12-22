@@ -7,7 +7,6 @@ on:
       - "backend/**"
       - ".github/workflows/dev-deploy.yml"
 
-
 concurrency:
   group: dev-deploy
   cancel-in-progress: false
