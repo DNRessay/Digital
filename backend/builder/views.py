@@ -21,6 +21,7 @@ from django.views.decorators.http import require_POST
 from .forms import TemplateUploadForm
 from .branding_assets import LOGO_WHITE_DATA_URI
 from .models import Site, SitePage, SiteSlotValue, SiteVisit, Template, TemplatePage
+from .services import page_builder
 from .services.ai_assistant import AiAssistantError, ask_assistant
 from .services import enquiries, site_blog, site_links, site_menu, site_pages, site_seo, store, template_fallback_css
 from .services.payfast import build_store_order_payload
@@ -551,6 +552,10 @@ def _render_site_page(
         if site.business_os_available and site.products.filter(active=True).exists():
             nav_items.append((f"{base_path}shop/", "Shop"))
         html = site_pages.inject_nav(html, nav_items)
+    if not custom_page and not blog_page and site.pk:
+        override = site.page_overrides.filter(page=page).first()
+        if override:
+            html = page_builder.apply(html, override)
     html = site_menu.add_mobile_menu(html)
     overrides = {}
     for image in site.images.all():

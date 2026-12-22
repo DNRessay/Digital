@@ -24,7 +24,7 @@ function setToken(token) {
   }
 }
 
-async function apiFetch(path, options = {}) {
+export async function apiFetch(path, options = {}) {
   const isJsonBody = options.body !== undefined && typeof options.body !== 'string' && !(options.body instanceof FormData)
   const token = getToken()
   const res = await fetch(`${API_BASE}${path}`, {

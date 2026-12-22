@@ -18,13 +18,14 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from html import unescape as html_unescape
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db import models
@@ -35,6 +36,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
+from PIL import Image
 
 from .models import CustomerAuthToken, CustomerProfile, DomainPurchase, EmailDestination, EmailRoute, Site, SiteEnquiry, Order, Product, SitePost, SiteStaff, SiteImage, SiteLink, SitePage, SiteSlotValue, SiteVisit, Template
 from .payfast_views import _start_manual_za_registration
@@ -44,6 +46,7 @@ from .services.site_links import InvalidLinkError
 from .services.cloudflare import CloudflareError
 from .services.whatsapp import WhatsAppError
 from .services import paystack
+from .services import page_builder
 from .services.payfast import PACKAGES, PayFastError, build_checkout_payload, build_domain_purchase_payload
 from .services import site_onboarding, site_seo
 from .services.ai_assistant import AiAssistantError
@@ -2130,3 +2133,67 @@ def api_customer_site_order(request, site_slug, order_id):
         order.tracking = str(body["tracking"])[:200]
     order.save(update_fields=["status", "notes", "tracking"])
     return JsonResponse({"order": _serialize_order(order)})
+
+
+@csrf_exempt
+@customer_token_required
+@require_http_methods(["GET", "PUT", "DELETE"])
+def api_customer_page_builder(request, site_slug):
+    from .views import _render_site_page
+
+    site = _get_site_or_none(request.customer_user, site_slug)
+    if site is None:
+        return JsonResponse({"error": "Site not found."}, status=404)
+    slug = request.GET.get("page", "")
+    if slug and not site.has_paid_plan:
+        return JsonResponse({"error": "Upgrade to design other pages."}, status=403)
+    page = site.template.pages.filter(slug=slug).first()
+    if page is None:
+        return JsonResponse({"error": "Page not found."}, status=404)
+    if request.method == "DELETE":
+        site.page_overrides.filter(page=page).delete()
+        return JsonResponse({"ok": True})
+    if request.method == "PUT":
+        body = _json_body(request)
+        if not isinstance(body, dict):
+            return JsonResponse({"error": "Expected JSON."}, status=400)
+        html, css = str(body.get("html", "")), str(body.get("css", ""))
+        if not html.strip() or len(html.encode()) + len(css.encode()) > page_builder.MAX_BYTES:
+            return JsonResponse({"error": "Page is empty or too large."}, status=400)
+        html = page_builder.clean_html(html)
+        site.page_overrides.update_or_create(page=page, defaults={"html": html, "css": page_builder.clean_css(css)})
+        return JsonResponse({"ok": True})
+    rendered = _render_site_page(site, page).content.decode()
+    override = site.page_overrides.filter(page=page).first()
+    main = override.html if override else page_builder.main_of(rendered)
+    if main is None:
+        return JsonResponse({"error": "This template page can't be opened in the designer yet."}, status=400)
+    base = request.build_absolute_uri("/")
+    styles = re.findall(r'<link[^>]+rel=["\']stylesheet["\'][^>]*href=["\']([^"\']+)', rendered)
+    styles += re.findall(r'<link[^>]+href=["\']([^"\']+)["\'][^>]*rel=["\']stylesheet', rendered)
+    return JsonResponse({
+        "html": main,
+        "css": override.css if override else "",
+        "styles": [urljoin(base, s) for s in styles],
+        "base": base,
+        "edited": bool(override),
+    })
+
+
+@csrf_exempt
+@customer_token_required
+@require_http_methods(["POST"])
+def api_customer_builder_upload(request, site_slug):
+    site = _get_site_or_none(request.customer_user, site_slug)
+    upload = request.FILES.get("file")
+    if site is None or upload is None or upload.size > 4_000_000:
+        return JsonResponse({"error": "Choose a picture under 4 MB."}, status=400)
+    try:
+        kind = Image.open(upload).format
+    except Exception:
+        kind = None
+    if kind not in ("JPEG", "PNG", "WEBP", "GIF"):
+        return JsonResponse({"error": "Use a JPG, PNG, WEBP or GIF."}, status=400)
+    upload.seek(0)
+    name = default_storage.save(f"site_uploads/{site.slug}/{uuid.uuid4().hex}.{kind.lower()}", upload)
+    return JsonResponse({"url": request.build_absolute_uri(default_storage.url(name))})

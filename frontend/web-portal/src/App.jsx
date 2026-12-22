@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   API_BASE,
   checkout,
@@ -73,6 +73,7 @@ import {
   addStaff,
   removeStaff,
 } from './api.js'
+const Builder = lazy(() => import('./Builder'))
 
 const WHATSAPP_APP_ID = import.meta.env.VITE_WHATSAPP_APP_ID || ''
 const WHATSAPP_CONFIG_ID = import.meta.env.VITE_WHATSAPP_CONFIG_ID || ''
@@ -3218,6 +3219,7 @@ function VisualEditor({ site }) {
   const [previewNonce, setPreviewNonce] = useState(0)
   const [imagesRefresh, setImagesRefresh] = useState(0)
   const iframeRef = useRef(null)
+  const [designing, setDesigning] = useState(false)
   // The preview is on another origin, so it can't be reloaded through
   // contentWindow.location — changing its URL reloads it instead.
   const reloadPreview = () => setPreviewNonce((n) => n + 1)
@@ -3402,6 +3404,14 @@ function VisualEditor({ site }) {
       )}
 
       <div className="card notice">Tap any text on the preview to edit it — or tap an image or button to change it below.</div>
+
+      {!activeCustom && (
+        <div className="card">
+          <button type="button" onClick={() => setDesigning(true)}>Open designer</button>
+          <p className="field-hint">Add text and pictures anywhere and style them. Best on a computer. Once you publish a design, tap-to-edit text stops working on that page until you reset it.</p>
+        </div>
+      )}
+      {designing && <Suspense fallback={null}><Builder site={site} page={activePage} onClose={() => { setDesigning(false); reloadPreview() }} /></Suspense>}
 
       <div className="visual-editor-frame">
         <iframe ref={iframeRef} src={previewUrl} title="Site preview" onLoad={sendDraftToPreview} />

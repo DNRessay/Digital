@@ -804,3 +804,16 @@ class McpKey(models.Model):
 
     def __str__(self):
         return f"{self.user} · {self.name} (…{self.hint})"
+
+
+class PageOverride(models.Model):
+    """A page's content as edited in the designer. Delete it to go back to the template."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="page_overrides")
+    page = models.ForeignKey(TemplatePage, on_delete=models.CASCADE, related_name="overrides")
+    html = models.TextField()
+    css = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("site", "page")]

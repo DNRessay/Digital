@@ -1,0 +1,56 @@
+name: Dev deploy
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "backend/**"
+      - ".github/workflows/dev-deploy.yml"
+
+concurrency:
+  group: dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+      DJANGO_SECRET_KEY: ${{ secrets.DEV_DJANGO_SECRET_KEY }}
+      FRONTEND_ORIGINS: ${{ secrets.DEV_FRONTEND_ORIGINS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          test -n "$DATABASE_URL" || { echo "DEV_DATABASE_URL is missing"; exit 1; }
+          pip install -r requirements.txt
+          python manage.py check
+          python manage.py collectstatic --noinput
+          python manage.py migrate --noinput
+      - uses: aws-actions/setup-sam@v2
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - run: |
+          sam build
+          sam deploy \
+            --stack-name viincci-digital-builder-dev \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --resolve-s3 \
+            --parameter-overrides \
+              "DatabaseUrl=$DATABASE_URL" \
+              "DjangoSecretKey=$DJANGO_SECRET_KEY" \
+              "DjangoAllowedHosts=.on.aws" \
+              "FrontendOrigins=$FRONTEND_ORIGINS"
+          aws cloudformation describe-stacks \
+            --stack-name viincci-digital-builder-dev \
+            --query "Stacks[0].Outputs" --output table

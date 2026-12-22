@@ -114,6 +114,8 @@ urlpatterns = [
         customer_api.api_customer_site_slots,
         name="api-customer-site-slots",
     ),
+    path("api/customer/sites/<slug:site_slug>/builder/", customer_api.api_customer_page_builder),
+    path("api/customer/sites/<slug:site_slug>/builder/upload/", customer_api.api_customer_builder_upload),
     path(
         "api/customer/sites/<slug:site_slug>/checkout/",
         customer_api.api_customer_checkout,
