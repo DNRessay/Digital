@@ -1,0 +1,39 @@
+name: Dev frontend
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "frontend/web-portal/**"
+      - "frontend/admin/**"
+      - ".github/workflows/dev-frontend.yml"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { dir: web-portal, project: vicinic-portal-dev }
+          - { dir: admin, project: vicinic-admin-dev }
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - working-directory: frontend/${{ matrix.dir }}
+        run: |
+          API=$(aws cloudformation describe-stacks --stack-name viincci-digital-builder-dev \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)
+          npm ci
+          VITE_API_BASE_URL="${API%/}" npm run build
+          npx --yes wrangler@4.40.0 pages project create ${{ matrix.project }} --production-branch dev || true
+          npx --yes wrangler@4.40.0 pages deploy dist --project-name ${{ matrix.project }} --branch dev
