@@ -1,6 +1,5 @@
 name: Dev frontend
 
-
 on:
   push:
     branches: [dev]
