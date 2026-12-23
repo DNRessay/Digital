@@ -125,8 +125,9 @@ def api_templates(request):
     app_name = slugify(name).replace("-", "_") or "website"
     template_slug = slugify(name)
     try:
-        converted_bytes = convert_template_zip(settings.TEMPLIFY_FUNCTION_URL, zip_file.read(), app_name)
-        template = ingest_converted_zip(converted_bytes, app_name, name, template_slug)
+        zip_bytes = zip_file.read()
+        converted_bytes = convert_template_zip(settings.TEMPLIFY_FUNCTION_URL, zip_bytes, app_name)
+        template = ingest_converted_zip(converted_bytes, app_name, name, template_slug, source_zip=zip_bytes)
     except TemplifyError as exc:
         return JsonResponse({"error": f"Templify conversion failed: {exc}"}, status=502)
     except IngestError as exc:

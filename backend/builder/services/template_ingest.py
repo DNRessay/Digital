@@ -123,9 +123,21 @@ def _parametrize_theme_color(template):
     template.save(update_fields=["default_primary_color"])
 
 
-def ingest_converted_zip(zip_bytes, app_name, template_name, template_slug):
+def _source_files(source_zip):
+    """The uploaded zip's files, keyed by path relative to its index.html."""
+    if not source_zip:
+        return None, {}
+    zf = zipfile.ZipFile(io.BytesIO(source_zip))
+    indexes = sorted((n for n in zf.namelist() if posixpath.basename(n) == "index.html"), key=len)
+    root = posixpath.dirname(indexes[0]) + "/" if indexes else ""
+    root = "" if root == "/" else root
+    return zf, {n[len(root):]: n for n in zf.namelist() if n.startswith(root) and not n.endswith("/")}
+
+
+def ingest_converted_zip(zip_bytes, app_name, template_name, template_slug, source_zip=None):
     zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     names = set(zf.namelist())
+    source, source_names = _source_files(source_zip)
 
     templates_prefix = f"{app_name}/templates/{app_name}/"
     static_prefix = f"{app_name}/static/{app_name}/"
@@ -152,14 +164,14 @@ def ingest_converted_zip(zip_bytes, app_name, template_name, template_slug):
         if rel_path in asset_url_cache:
             return asset_url_cache[rel_path]
         zip_path = static_prefix + rel_path
-        if zip_path not in names:
+        if zip_path not in names and rel_path not in source_names:
             asset_url_cache[rel_path] = ""
             return ""
 
         # Keep the full relative path (not just the basename): CSS files
         # reference sibling assets (e.g. fonts) with relative url()s, so
         # flattening everything into one directory breaks those references.
-        content = zf.read(zip_path)
+        content = zf.read(zip_path) if zip_path in names else source.read(source_names[rel_path])
         asset = TemplateAsset.objects.create(template=template, original_path=rel_path)
         asset.file.save(f"{template.slug}/{rel_path}", ContentFile(content), save=True)
         asset_url_cache[rel_path] = asset.file.url

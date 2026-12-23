@@ -889,7 +889,7 @@ def template_manager(request):
             template_slug = slugify(name)
             try:
                 converted_bytes = convert_template_zip(settings.TEMPLIFY_FUNCTION_URL, zip_bytes, app_name)
-                ingest_converted_zip(converted_bytes, app_name, name, template_slug)
+                ingest_converted_zip(converted_bytes, app_name, name, template_slug, source_zip=zip_bytes)
                 return redirect("builder:template-manager")
             except TemplifyError as exc:
                 error = f"Templify conversion failed: {exc}"
